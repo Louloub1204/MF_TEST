@@ -27,7 +27,9 @@ print("=" * 60)
 print("\n── 1. Syntaxe Python ──")
 import py_compile, tempfile
 for fname in ["app.py", "fs_parser.py", "valuation_models.py",
-              "charia_screening.py", "ppt_report.py"]:
+              "charia_screening.py", "ppt_report.py",
+              "github_storage.py", "docs/generer_guides.py",
+              "rapport_resultats.py"]:
     try:
         py_compile.compile(fname, doraise=True)
         check(f"Syntaxe {fname}", True)
@@ -75,7 +77,7 @@ APP_FUNCTIONS = [
     "compute_scores_on_window", "build_ml_dataset",
     "optimize_betas_ml", "optimize_betas_ols",
     "optimize_betas_walkforward", "vote_majority_betas",
-    "generate_manual_pdf", "load_sector_mapping",
+    "load_sector_mapping",
 ]
 with open("app.py") as f:
     src = f.read()
@@ -121,8 +123,14 @@ for key in REQUIRED_KEYS:
 print("\n── 6. Fichiers requis ──")
 REQUIRED_FILES = [
     "app.py", "fs_parser.py", "valuation_models.py",
-    "charia_screening.py", "ppt_report.py",
+    "charia_screening.py", "ppt_report.py", "rapport_resultats.py",
+    "docs/logos/entete_logo.jpg", "docs/logos/pied_certification.jpeg",
+    "docs/fonts/Carlito-Regular.ttf", "docs/fonts/Carlito-Bold.ttf",
+    "docs/fonts/Carlito-Italic.ttf", "docs/fonts/Carlito-BoldItalic.ttf",
     "requirements.txt", "sectors.json",
+    "docs/Manuel_de_procedure_SMF_BRVM.docx", "docs/Mode_operatoire_SMF_BRVM.docx",
+    "docs/Manuel_de_procedure_SMF_BRVM.pdf", "docs/Mode_operatoire_SMF_BRVM.pdf",
+    "docs/modele_cgf.docx", "docs/captures/reperes.json",
 ]
 for fname in REQUIRED_FILES:
     check(f"Fichier {fname}", os.path.exists(fname))
@@ -170,6 +178,13 @@ checks_8 = [
     ("build_ppt_report appelé",    "build_ppt_report" in src),
     ("bouton génération PPT",      "rapport_ppt" in src),
     ("TITRES_SLIDES exposé",       "TITRES_SLIDES" in src),
+    ("bouton manuel de procédure (PDF)", "Manuel_de_procedure_SMF_BRVM.pdf" in src),
+    ("bouton mode opératoire (PDF)",     "Mode_operatoire_SMF_BRVM.pdf" in src),
+    ("ancien manuel retiré",       "generate_manual_pdf" not in src),
+    ("rapport de résultats (charte CGF)", "build_rapport_resultats(" in src and "generate_rapport_pdf" not in src),
+    ("persistance SMF complète",   "SMF_FONDAMENTAUX" in open("github_storage.py").read()),
+    ("lecture GitHub > 1 Mo",      "vnd.github.raw" in open("github_storage.py").read()),
+    ("contrôle sauvegarde incomplète", "smf_complet" in src),
     ("parse_charia appelé",        "parse_charia" in src),
     ("charia_results session",     "charia_results" in src),
     ("Charia portefeuille tab7",   "get_charia_compatible_tickers" in src),
@@ -177,6 +192,33 @@ checks_8 = [
 ]
 for label, ok in checks_8:
     check(label, ok)
+
+# ── 9. GUIDES WORD ──────────────────────────────────────────
+print("\n── 9. Guides Word ──")
+try:
+    import zipfile as _z
+    for _n in ("Manuel_de_procedure_SMF_BRVM.docx", "Mode_operatoire_SMF_BRVM.docx"):
+        _zz = _z.ZipFile(f"docs/{_n}")
+        _x = _zz.read("word/document.xml").decode("utf8")
+        check(f"{_n} lisible, en-tête CGF et table des matières",
+              "word/header1.xml" in _zz.namelist() and "TOC" in _x and "FIN" in _x,
+              f"{len(_x)//1024} Ko de texte")
+    for _n in ("Manuel_de_procedure_SMF_BRVM.pdf", "Mode_operatoire_SMF_BRVM.pdf"):
+        _b = open(f"docs/{_n}", "rb").read()
+        _src = os.path.getmtime(f"docs/{_n[:-4]}.docx")
+        check(f"{_n} valide et à jour du Word", _b[:4] == b"%PDF" and os.path.getmtime(f"docs/{_n}") >= _src,
+              f"{len(_b)//1024} Ko")
+except Exception as e:
+    check("Guides Word / PDF", False, str(e))
+
+# ── 10. RAPPORT DE RÉSULTATS ───────────────────────────────
+print("\n── 10. Rapport de résultats ──")
+try:
+    import rapport_resultats as _rr
+    _b = _rr.build_rapport_resultats(data=None, factor_results={}, mf_scores=None, pw=None)
+    check("Rapport généré sans résultats (dégradation propre)", _b[:4] == b"%PDF", f"{len(_b)//1024} Ko")
+except Exception as e:
+    check("Rapport de résultats", False, str(e))
 
 # ── RÉSUMÉ ──────────────────────────────────────────────────
 print("\n" + "=" * 60)

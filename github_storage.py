@@ -87,7 +87,7 @@ def push_file(content_bytes: bytes, path: str, commit_msg: str) -> bool:
 
     url = f"https://api.github.com/repos/{repo}/contents/{path}"
     r   = requests.put(url, headers=_headers(token),
-                       json=payload, timeout=15)
+                       json=payload, timeout=60)
     return r.status_code in (200, 201)
 
 
@@ -101,14 +101,23 @@ def pull_file(path: str) -> bytes | None:
         return None
 
     url = f"https://api.github.com/repos/{repo}/contents/{path}"
-    r   = requests.get(url, headers=_headers(token),
-                       params={"ref": branch}, timeout=10)
-    if r.status_code == 200:
-        return base64.b64decode(r.json()["content"])
+    # Type « raw » : contenu brut jusqu'à 100 Mo. Le type JSON par défaut ne
+    # renvoie le contenu que pour les fichiers de moins de 1 Mo (champ vide au-delà),
+    # ce qui empêchait de relire smf_data et base_commune.
+    hdr = {**_headers(token), "Accept": "application/vnd.github.raw+json"}
+    r   = requests.get(url, headers=hdr, params={"ref": branch}, timeout=30)
+    if r.status_code == 200 and r.content:
+        return r.content
     return None
 
 
 # ── SMF Data (cours, nb_titres, dividendes) ───────────────────
+
+# Contenu complet du dict retourné par load_data() (app.py)
+SMF_FRAMES = ("cours", "volumes", "moyenne_cours", "dividendes")
+SMF_FONDAMENTAUX = ("capitaux_propres", "resultat_net", "flux_treso",
+                    "chiffre_affaires", "resultat_expl")
+
 
 def save_smf_data(data_dict: dict) -> bool:
     """
@@ -121,7 +130,7 @@ def save_smf_data(data_dict: dict) -> bool:
         # On encode en JSON les DataFrames puis on les empaquète
         payload = {}
 
-        for key in ["cours", "moyenne_cours", "dividendes"]:
+        for key in SMF_FRAMES:
             df = data_dict.get(key)
             if df is not None and not df.empty:
                 df_clean = df.copy()
@@ -129,12 +138,22 @@ def save_smf_data(data_dict: dict) -> bool:
                     df_clean.index = df_clean.index.strftime('%Y-%m-%d')
                 payload[key] = df_clean.to_json(orient="split", date_format="iso")
 
-        # nb_titres : dict simple
-        nb = data_dict.get("nb_titres", {})
-        payload["nb_titres"] = json.dumps({k: float(v) for k, v in nb.items()})
+        # nb_titres / nb_flottant : dict simple
+        for key in ("nb_titres", "nb_flottant"):
+            nb = data_dict.get(key, {}) or {}
+            payload[key] = json.dumps({k: float(v) for k, v in nb.items()})
 
-        # tickers : liste
+        # Fondamentaux du Tableau de bord : {ticker: {année: valeur}}
+        for key in SMF_FONDAMENTAUX:
+            m = data_dict.get(key, {}) or {}
+            payload[key] = json.dumps({t: {str(y): float(v) for y, v in yrs.items()}
+                                       for t, yrs in m.items()})
+
+        # tickers / années : listes
         payload["tickers"] = json.dumps(data_dict.get("tickers", []))
+        payload["fundamental_years"] = json.dumps(
+            [int(y) for y in data_dict.get("fundamental_years", [])])
+        payload["format"] = 2
 
         # Serialiser en JSON
         content = json.dumps(payload, ensure_ascii=False, indent=2)
@@ -164,25 +183,44 @@ def load_smf_data() -> dict | None:
         payload = json.loads(raw.decode("utf-8"))
         result  = {}
 
-        for key in ["cours", "moyenne_cours", "dividendes"]:
+        for key in SMF_FRAMES:
             if key in payload:
                 df = pd.read_json(io.StringIO(payload[key]), orient="split")
-                if key == "cours":
+                if key in ("cours", "volumes"):
                     df.index = pd.to_datetime(df.index, errors="coerce")
                     df = df.sort_index()
                 result[key] = df
 
-        if "nb_titres" in payload:
-            result["nb_titres"] = json.loads(payload["nb_titres"])
+        for key in ("nb_titres", "nb_flottant"):
+            if key in payload:
+                result[key] = json.loads(payload[key])
+
+        for key in SMF_FONDAMENTAUX:
+            if key in payload:
+                result[key] = {t: {int(y): v for y, v in yrs.items()}
+                               for t, yrs in json.loads(payload[key]).items()}
 
         if "tickers" in payload:
             result["tickers"] = json.loads(payload["tickers"])
+        if "fundamental_years" in payload:
+            result["fundamental_years"] = json.loads(payload["fundamental_years"])
 
         return result if result else None
+
 
     except Exception as e:
         st.warning(f"⚠️ Chargement SMF GitHub : {e}")
         return None
+
+
+def smf_complet(data_dict: dict | None) -> bool:
+    """True si les données SMF contiennent tout ce que load_data() produit
+    (volumes et fondamentaux compris). Un fichier persisté avec l'ancien format
+    ne les contient pas : il faut alors recharger la Base de données - SMF."""
+    if not data_dict:
+        return False
+    return all(k in data_dict for k in SMF_FRAMES + SMF_FONDAMENTAUX
+               + ("fundamental_years", "nb_flottant"))
 
 
 # ── Financial DB (états financiers) ──────────────────────────
