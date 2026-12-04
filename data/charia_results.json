@@ -1,5 +1,5 @@
 {
-  "last_updated": "2026-12-04T11:21:48.782552",
+  "last_updated": "2026-12-04T11:22:07.535288",
   "results": {
     "SAFC": {
       "compatible": false,
@@ -1273,6 +1273,54 @@
         "RE_cap36": 0.0529,
         "Rev_fin/CA": 0.003
       }
+    },
+    "CBIBJ": {
+      "compatible": false,
+      "n_standards": 0,
+      "halal_sector": false,
+      "excluded": true,
+      "raison": "Banque conventionnelle — incompatible Charia (modèle Riba)",
+      "standards": {
+        "DJIM": {
+          "pass": false
+        },
+        "FTSE": {
+          "pass": false
+        },
+        "S&P": {
+          "pass": false
+        },
+        "Malaysia": {
+          "pass": false
+        }
+      },
+      "annee": 2025,
+      "source": "fin_data",
+      "ratios": {}
+    },
+    "CBICI": {
+      "compatible": false,
+      "n_standards": 0,
+      "halal_sector": false,
+      "excluded": true,
+      "raison": "Banque conventionnelle — incompatible Charia (modèle Riba)",
+      "standards": {
+        "DJIM": {
+          "pass": false
+        },
+        "FTSE": {
+          "pass": false
+        },
+        "S&P": {
+          "pass": false
+        },
+        "Malaysia": {
+          "pass": false
+        }
+      },
+      "annee": 2025,
+      "source": "fin_data",
+      "ratios": {}
     }
   }
 }
